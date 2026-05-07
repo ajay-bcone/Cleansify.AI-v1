@@ -1,0 +1,5 @@
+{
+  "name": "Cleansify AI's DataPrep Solution",
+  "description": "An intelligent data preparation tool from Cleansify AI that leverages AI to help you clean, transform, and analyze your data. Upload a CSV, get smart suggestions, and apply transformations with ease.",
+  "requestFramePermissions": []
+}
