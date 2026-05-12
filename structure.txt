@@ -1,0 +1,81 @@
+Folder PATH listing for volume OS
+Volume serial number is 56FA-B1D2
+C:.
+|   apiClient.ts
+|   App.tsx
+|   index.html
+|   index.tsx
+|   metadata.json
+|   package-lock.json
+|   package.json
+|   README.md
+|   structure.txt
+|   tsconfig.json
+|   tsconfig.node.json
+|   types.ts
+|   vite-env.d.ts
+|   vite.config.ts
+|   
++---components
+|       AICommandBar.tsx
+|       AnalyticsDashboard.tsx
+|       AutoCleanModal.tsx
+|       CleaningReport.tsx
+|       CleaningReportModal.tsx
+|       ColumnAnalysisPanel.tsx
+|       ColumnMenu.tsx
+|       ColumnProfileModal.tsx
+|       DataTable.tsx
+|       FileUploader.tsx
+|       FindReplaceModal.tsx
+|       JoinModal.tsx
+|       LandingPage.tsx
+|       LoadingOverlay.tsx
+|       Login.tsx
+|       PivotModal.tsx
+|       SapAutoCleanModal.tsx
+|       SapMigrationDashboard.tsx
+|       SapMigrationWizard.tsx
+|       SimilarityTooltip.tsx
+|       SolutionSelector.tsx
+|       SupplierDuplicateModal.tsx
+|       TransformationHistory.tsx
+|       ValidationModal.tsx
+|       
++---migrated_prompt_history
+|       prompt_2025-12-08T13_00_10.840Z.json
+|       prompt_2025-12-09T11_46_38.401Z.json
+|       prompt_2025-12-10T03_02_20.931Z.json
+|       prompt_2025-12-10T12_07_18.638Z.json
+|       prompt_2025-12-11T07_12_02.825Z.json
+|       prompt_2025-12-12T11_21_12.458Z.json
+|       prompt_2025-12-24T05_24_40.769Z.json
+|       prompt_2026-01-06T11_44_28.345Z.json
+|       prompt_2026-01-12T11_24_22.780Z.json
+|       prompt_2026-01-14T13_11_06.027Z.json
+|       
++---public
+|       field_rules_template.csv
+|       sap_migration_rules_template.csv
+|       
++---python_backend
+|   |   main.py
+|   |   README.md
+|   |   requirements.txt
+|   |   
+|   \---services
+|           gemini_service.py
+|           
++---services
+|       geminiService.ts
+|       
++---utils
+|       autoCleaner.ts
+|       dataProcessor.ts
+|       reportGenerator.ts
+|       sapMigrationUtils.ts
+|       supplierDuplicateDetector.ts
+|       
+\---workers
+        fileParser.worker.ts
+        

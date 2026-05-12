@@ -1,0 +1,6 @@
+Field,Required,MaxLength,MinValue,MaxValue,NoSpecialChars
+Product Name,TRUE,80,,,TRUE
+Language,TRUE,2,,,
+Description,FALSE,255,,,
+Price,TRUE,,0,10000,
+Quantity,TRUE,,1,,

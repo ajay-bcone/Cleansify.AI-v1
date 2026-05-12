@@ -1,0 +1,9 @@
+TargetField,Description,Required,MaxLength,Type,AllowedValues,SourceMappingHint
+MATNR,Material Number,true,18,string,,Map from Product ID or Item Number
+MAKTX,Material Description,true,40,string,,Map from Product Name or Description
+MEINS,Base Unit of Measure,true,3,string,EA;KG;PC;M;L,Map from Unit or UOM
+MATKL,Material Group,false,9,string,,Map from Category or Group
+BRGEW,Gross Weight,false,,number,,Map from Weight
+NTGEW,Net Weight,false,,number,,Map from Net Weight
+MTART,Material Type,true,4,string,FERT;ROH;HALB;HAWA,Map from Type
+MBRSH,Industry Sector,true,1,string,M;P;C,Default to M if missing
