@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.production
+
+python_backend/.env
+
+venv
+__pycache__
+*.pyc

@@ -83,21 +83,56 @@ export interface History {
 }
 
 export interface DataSet {
-  id: string;
-  name: string;
-  sourceFile?: string;
-  sheetName?: string;
-  originalData: DataRow[];
-  headers: string[];
-  history: History;
-  rules: Record<string, ValidationRule>;
-  sapMetadata?: {
-    preHeaders: any[][];
-    postHeaders: any[][];
+
+    id: string;
+
+    name: string;
+
+    sourceFile?: string;
+
     sheetName?: string;
-    originalFileName?: string;
-    originalFileBuffer?: ArrayBuffer;
-  };
+
+    headers: string[];
+
+    originalData: DataRow[];
+
+    transformedData: DataRow[];
+
+    history: {
+
+        past: Transformation[][];
+
+        present: Transformation[];
+
+        future: Transformation[][];
+    };
+
+    rules: Record<
+        string,
+        ValidationRule
+    >;
+
+    sapMetadata?: {
+
+        preHeaders?: any[][];
+
+        postHeaders?: any[][];
+
+        sheetName?: string;
+
+        originalFileName?: string;
+
+        originalFileBuffer?: ArrayBuffer;
+    };
+
+    processingState?: {
+
+        isProcessing: boolean;
+
+        error?: string;
+
+        lastUpdated?: string;
+    };
 }
 
 export interface ColumnStats {

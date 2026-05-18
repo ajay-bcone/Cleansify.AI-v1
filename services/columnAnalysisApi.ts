@@ -1,6 +1,6 @@
 import { DataRow, ColumnStats, ValidationRule } from "../types";
 
-const API_BASE_URL = "http://localhost:8000/api/column-analysis";
+const API_BASE_URL = "/api/column-analysis";
 
 export interface AnalyzeColumnResponse {
     stats: ColumnStats;

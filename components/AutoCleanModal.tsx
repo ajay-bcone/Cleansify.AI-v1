@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { DataSet, DataRow, ValidationRule } from '../types';
 import { validateCell } from '../utils/dataProcessor';
-import { getAutoCleanSuggestions } from '../services/geminiService';
-import { generateRuleBasedFixes, ProposedFix } from '../utils/autoCleaner';
+import { analyzeAutoClean, ProposedFix } from '../services/autoCleanApi';
 import { CheckCircle, AlertTriangle, XCircle, Wand2, Loader2, CheckSquare, Square } from 'lucide-react';
 
 interface AutoCleanModalProps {
@@ -75,159 +74,23 @@ const AutoCleanModal: React.FC<AutoCleanModalProps> = ({ isOpen, onClose, transf
         setHasScanned(true);
         
         try {
-            // First, get rule-based fixes
-            let fixes = generateRuleBasedFixes(transformedData, activeRules, allowedValueSets, missingValueStrategy, customMissingValue);
+            // Convert Set to Array for backend
+            const allowedValueSetsArray: Record<string, any[]> = {};
+            Object.keys(allowedValueSets).forEach(key => {
+                allowedValueSetsArray[key] = Array.from(allowedValueSets[key]);
+            });
+
+            // Call backend API for rule-based fixes
+            const fixes = await analyzeAutoClean({
+                data: transformedData,
+                rules: activeRules,
+                allowedValueSets: allowedValueSetsArray,
+                missingValueStrategy,
+                customMissingValue
+            });
             
-            if (useAI) {
-                // Find violations that couldn't be fixed with high confidence
-                const lowConfidenceFixes = fixes.filter(f => f.confidence < 90);
-                const unfixableViolations: any[] = [];
-                
-                // Track which cells have a proposed fix
-                const cellsWithFixes = new Set(fixes.map(f => `${f.rowIndex}-${f.column}`));
-                
-                transformedData.forEach((row, rowIndex) => {
-                    Object.entries(activeRules).forEach(([col, rule]) => {
-                        const val = row[col];
-                        const violations = validateCell(val, rule, allowedValueSets[col]);
-                        if (violations.length > 0) {
-                            // If this cell doesn't have a proposed fix at all, it's unfixable by rules
-                            if (!cellsWithFixes.has(`${rowIndex}-${col}`)) {
-                                unfixableViolations.push({
-                                    rowIndex,
-                                    recordId: row._recordId as string || String(rowIndex),
-                                    column: col,
-                                    value: val,
-                                    rule: violations.map(v => v.rule).join(', '),
-                                    message: violations.map(v => v.message).join(' | ')
-                                });
-                            }
-                        }
-                    });
-                });
-                
-                // Combine low confidence and unfixable for AI
-                const rawAiTargets = [
-                    ...lowConfidenceFixes.map(f => ({
-                        rowIndex: f.rowIndex,
-                        recordId: f.recordId,
-                        column: f.column,
-                        value: f.originalValue,
-                        rule: f.ruleApplied,
-                        message: `Failed rules: ${f.ruleApplied}`
-                    })),
-                    ...unfixableViolations
-                ];
-                
-                if (rawAiTargets.length > 0) {
-                    // Group by column, value, and rule to reduce AI payload and handle many violations independently
-                    const uniqueTargetsMap = new Map<string, any>();
-                    rawAiTargets.forEach(t => {
-                        const key = `${t.column}-|-${t.value}-|-${t.rule}`;
-                        if (!uniqueTargetsMap.has(key)) {
-                            uniqueTargetsMap.set(key, { ...t, rowIndices: [t.rowIndex], recordIds: [t.recordId] });
-                        } else {
-                            const existing = uniqueTargetsMap.get(key);
-                            existing.rowIndices.push(t.rowIndex);
-                            existing.recordIds.push(t.recordId);
-                        }
-                    });
-                    
-                    const aiTargets = Array.from(uniqueTargetsMap.values()).map(t => ({
-                        column: t.column,
-                        value: t.value,
-                        rule: t.rule,
-                        message: t.message
-                    }));
-                    
-                    const aiSuggestions: any[] = [];
-                    const chunkSize = 200;
-                    for (let i = 0; i < aiTargets.length; i += chunkSize) {
-                        const chunk = aiTargets.slice(i, i + chunkSize);
-                        const chunkSuggestions = await getAutoCleanSuggestions(chunk);
-                        aiSuggestions.push(...chunkSuggestions);
-                    }
-                    
-                    // Merge AI suggestions
-                    const aiFixMap = new Map(aiSuggestions.map(s => [`${s.column}-|-${s.value}-|-${s.rule}`, s]));
-                    
-                    // Update existing low confidence fixes or add new ones
-                    fixes = fixes.filter(f => {
-                        const key = `${f.column}-|-${f.originalValue}-|-${f.ruleApplied}`;
-                        if (aiFixMap.has(key)) {
-                            return false; // We'll replace it with AI suggestion
-                        }
-                        return true;
-                    });
-                    
-                    Array.from(uniqueTargetsMap.values()).forEach(t => {
-                        const key = `${t.column}-|-${t.value}-|-${t.rule}`;
-                        const suggestion = aiFixMap.get(key);
-                        if (suggestion && String(suggestion.newValue) !== String(t.value)) {
-                            t.rowIndices.forEach((rowIndex: number, i: number) => {
-                                fixes.push({
-                                    rowIndex,
-                                    recordId: t.recordIds[i],
-                                    column: t.column,
-                                    originalValue: t.value,
-                                    newValue: suggestion.newValue,
-                                    ruleApplied: suggestion.rule,
-                                    confidence: suggestion.confidence,
-                                    autoApplied: suggestion.confidence >= 90
-                                });
-                            });
-                        } else {
-                            t.rowIndices.forEach((rowIndex: number, i: number) => {
-                                fixes.push({
-                                    rowIndex,
-                                    recordId: t.recordIds[i],
-                                    column: t.column,
-                                    originalValue: t.value,
-                                    newValue: '',
-                                    ruleApplied: t.rule,
-                                    confidence: 0,
-                                    autoApplied: false
-                                });
-                            });
-                        }
-                    });
-                } else {
-                    unfixableViolations.forEach(v => {
-                        fixes.push({
-                            rowIndex: v.rowIndex,
-                            recordId: v.recordId,
-                            column: v.column,
-                            originalValue: v.value,
-                            newValue: '',
-                            ruleApplied: v.rule,
-                            confidence: 0,
-                            autoApplied: false
-                        });
-                    });
-                }
-            } else {
-                // If not using AI, add unfixable violations to fixes so user can manually fix them
-                const cellsWithFixes = new Set(fixes.map(f => `${f.rowIndex}-${f.column}`));
-                
-                transformedData.forEach((row, rowIndex) => {
-                    Object.entries(activeRules).forEach(([col, rule]) => {
-                        const val = row[col];
-                        const violations = validateCell(val, rule, allowedValueSets[col]);
-                        if (violations.length > 0 && !cellsWithFixes.has(`${rowIndex}-${col}`)) {
-                            fixes.push({
-                                rowIndex,
-                                recordId: row._recordId as string || String(rowIndex),
-                                column: col,
-                                originalValue: val,
-                                newValue: '',
-                                ruleApplied: violations.map(v => v.rule).join(', '),
-                                confidence: 0,
-                                autoApplied: false
-                            });
-                        }
-                    });
-                });
-            }
+            // TODO: AI enhancement logic can be added here later
+            // For now, just use rule-based fixes from backend
             
             // Sort fixes by confidence descending
             fixes.sort((a, b) => b.confidence - a.confidence);

@@ -1,0 +1,37 @@
+version: "3.9"
+
+services:
+
+  backend:
+
+    build:
+      context: ./python_backend
+
+    container_name: cleansify_backend
+
+    ports:
+      - "8000:8000"
+
+    volumes:
+      - ./python_backend:/app
+
+    env_file:
+      - ./python_backend/.env
+
+    restart: unless-stopped
+
+
+  frontend:
+
+    build:
+      context: .
+
+    container_name: cleansify_frontend
+
+    ports:
+      - "3000:80"
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped

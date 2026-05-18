@@ -1,5 +1,5 @@
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { DataRow, Transformation, TransformationAction, JoinType, DuplicatePredictionResult, SimilarityScore, SortConfig, DataSet, ValidationRule, CellViolation, SimilarityThresholdFilter } from './types';
@@ -19,11 +19,12 @@ import CleaningReportModal from './components/CleaningReportModal';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
 import AutoCleanModal from './components/AutoCleanModal';
 import SapAutoCleanModal from './components/SapAutoCleanModal';
-import { applyTransformations, performJoin, validateCell } from './utils/dataProcessor';
-import { getTransformationsFromNL } from './services/geminiService';
-import { predictSupplierDuplicates } from './utils/supplierDuplicateDetector';
+import { performJoin, validateCell } from './utils/dataProcessor';
+import { applyTransformationsApi} from './services/transformationService';
+import { analyzeDuplicatesApi } from './services/duplicateService';
+import { getNLTransformationsApi } from './services/aiApi';
 import LoadingOverlay from './components/LoadingOverlay';
-
+import { useDatasetManager } from './hooks/useDatasetManager';
 
 import SolutionSelector from './components/SolutionSelector';
 
@@ -40,9 +41,7 @@ const MAX_HISTORY_SIZE = 20;
 const App: React.FC = () => {
     const [isActionsDropdownOpen, setIsActionsDropdownOpen] = useState(false);
     const [isAuthenticated, setIsAuthenticated] = useState(false);
-    const [dataSets, setDataSets] = useState<Record<string, DataSet>>({});
-    const [activeDataSetId, setActiveDataSetId] = useState<string | null>(null);
-    
+    const { dataSets, activeDataSet, activeDataSetId, addDataset, removeDataset, switchDataset, clearWorkspace, updateDataset, setDataSets } = useDatasetManager();
     const [selectedColumnForAnalysis, setSelectedColumnForAnalysis] = useState<string | null>(null);
     const [isJoinModalOpen, setIsJoinModalOpen] = useState<boolean>(false);
     const [isPivotModalOpen, setIsPivotModalOpen] = useState<boolean>(false);
@@ -70,12 +69,71 @@ const App: React.FC = () => {
     const [previewTransformation, setPreviewTransformation] = useState<TransformationAction | null>(null);
     const [isAiEnabled, setIsAiEnabled] = useState(false);
 
-    const activeDataSet = useMemo(() => activeDataSetId ? dataSets[activeDataSetId] : null, [activeDataSetId, dataSets]);
-    
-    const transformedData = useMemo(() => {
-        if (!activeDataSet) return [];
-        return applyTransformations(activeDataSet.originalData, activeDataSet.history.present);
-    }, [activeDataSet]);
+   
+
+    const [transformedData,
+    setTransformedData] =
+        useState<DataRow[]>([]);
+
+    useEffect(() => {
+
+        const fetchTransformedData =
+            async () => {
+
+                if (!activeDataSet) {
+
+                    setTransformedData([]);
+
+                    return;
+                }
+
+                const currentDataSet =
+                    activeDataSet;
+
+                try {
+
+                    const response =
+                        await applyTransformationsApi({
+
+                            data:
+                                currentDataSet.originalData,
+
+                            transformations:
+                                currentDataSet.history.present
+                                    .map(t => t.action)
+                        });
+
+                    const latestData =
+                        response.data || [];
+
+                    setTransformedData(
+                        latestData
+                    );
+
+                    updateDataset(
+                        currentDataSet.id,
+                        {
+                            transformedData:
+                                latestData
+                        }
+                    );
+
+                } catch (error) {
+
+                    console.error(
+                        "Transformation fetch failed:",
+                        error
+                    );
+                }
+            };
+
+        fetchTransformedData();
+
+    }, [
+        activeDataSet?.id,
+        activeDataSet?.history.present
+    ]);
+
 
     // Group Color Map for Duplicates
     const groupColorMap = useMemo(() => {
@@ -115,7 +173,7 @@ const App: React.FC = () => {
             if (rule.referenceDataSetId && rule.referenceColumn) {
                 const refDs = dataSets[rule.referenceDataSetId];
                 if (refDs) {
-                    const currentRefData = applyTransformations(refDs.originalData, refDs.history.present);
+                    const currentRefData = refDs.originalData;
                     const valSet = new Set();
                     currentRefData.forEach(row => {
                         const val = row[rule.referenceColumn!];
@@ -131,10 +189,8 @@ const App: React.FC = () => {
         return sets;
     }, [activeRules, dataSets]);
 
-    const previewData = useMemo(() => {
-        if (!previewTransformation) return null;
-        return applyTransformations(transformedData, [{ id: 'preview', description: 'preview', action: previewTransformation }]);
-    }, [previewTransformation, transformedData]);
+
+    const previewData = useMemo(() => transformedData, [transformedData]);
 
     const dataForTable = useMemo(() => {
         const dataToDisplay: DataRow[] = (viewMode === 'duplicates' && duplicatePredictionResult) 
@@ -286,128 +342,168 @@ const App: React.FC = () => {
     }, []);
 
     const handleDataLoaded = useCallback((
+
         data: any,
+
         headers: any,
-        fileName: string = "Untitled Table",
+
+        fileName: string = 'Untitled Table',
+
         shouldSwitchFocus: boolean = true,
-        sapMetadata?: {
-            preHeaders: any[][];
-            postHeaders: any[][];
-            sheetName?: string;
-            originalFileName?: string;
-            originalFileBuffer?: ArrayBuffer;
-        },
+
+        sapMetadata?: any,
+
         sourceFile?: string,
+
         sheetName?: string
+
     ): string => {
 
-        const id =
-            `${Date.now()}-${Math.random()
-                .toString(36)
-                .substring(2, 9)}`;
+        return addDataset({
 
-        // SAFE DATA
-        const safeData: DataRow[] =
-            Array.isArray(data)
-                ? data.filter(row =>
-                    row &&
-                    typeof row === 'object'
-                )
-                : [];
+            data,
 
-        // SAFE HEADERS
-        let safeHeaders: string[] = [];
+            headers,
 
-        if (Array.isArray(headers)) {
+            fileName,
 
-            safeHeaders = headers
-                .filter(h => h !== undefined && h !== null)
-                .map(h => String(h))
-                .filter(h => h.trim() !== '')
-                .filter(h => !h.startsWith('_'));
-
-        } else if (
-            safeData.length > 0
-        ) {
-
-            safeHeaders =
-                Object.keys(safeData[0])
-                    .filter(h => !h.startsWith('_'));
-
-        }
-
-        // ADD RECORD IDS
-        const dataWithIds =
-            safeData.map((row, index) => ({
-                ...row,
-                _recordId: `${id}-row-${index}`
-            }));
-
-        const newDataSet: DataSet = {
-
-            id,
-
-            name: fileName || 'Untitled Table',
-
-            sourceFile:
-                sourceFile || fileName,
+            sourceFile,
 
             sheetName,
 
-            originalData: dataWithIds,
-
-            headers: safeHeaders,
-
-            history: {
-                past: [],
-                present: [],
-                future: []
-            },
-
-            rules: {},
-
             sapMetadata
-        };
-
-        setDataSets(prev => ({
-            ...prev,
-            [id]: newDataSet
-        }));
-
-        if (shouldSwitchFocus) {
-
-            setActiveDataSetId(id);
-
-            resetViewState();
-        }
-
-        return id;
-
-    }, [resetViewState]);
-    
-    const switchDataSet = (id: string) => {
-        setActiveDataSetId(id);
-        resetViewState();
-    };
-
-    const handleAnalyzeDuplicates = (mapping: { [key: string]: string }, selectedIds: string[]) => {
-        setIsDuplicateModalOpen(false);
-        let combinedPool: DataRow[] = [];
-        selectedIds.forEach(id => {
-            const ds = dataSets[id];
-            if (ds) {
-                const currentData = applyTransformations(ds.originalData, ds.history.present);
-                const taggedData = currentData.map(row => ({
-                    ...row,
-                    _sourceTable: ds.name,
-                    _sourceId: ds.id
-                }));
-                combinedPool = [...combinedPool, ...taggedData];
-            }
         });
-        const results = predictSupplierDuplicates(combinedPool, mapping);
-        setDuplicatePredictionResult({ ...results, combinedData: combinedPool });
-        setViewMode('duplicates');
+
+    }, [
+        addDataset
+    ]);
+
+
+    const handleAnalyzeDuplicates = async (mapping: { [key: string]: string }, selectedIds: string[]) => {
+        setIsDuplicateModalOpen(false);
+        
+        try {
+            let combinedPool: DataRow[] = [];
+            selectedIds.forEach(id => {
+                const ds = dataSets[id];
+                if (ds) {
+                    const currentData = ds.originalData;
+                    const taggedData = currentData.map(row => ({
+                        ...row,
+                        _sourceTable: ds.name,
+                        _sourceId: ds.id
+                    }));
+                    combinedPool = [...combinedPool, ...taggedData];
+                }
+            });
+            
+            // Call backend API for duplicate detection
+            const results = await analyzeDuplicatesApi({
+                data: combinedPool,
+                mapping: mapping,
+                threshold: 0.75
+            });
+            
+            // Transform backend response to match frontend expectations
+            const duplicateIndices = new Set<number>();
+            const duplicateGroups = new Map<number, number[]>();
+            const similarityScores = new Map<string, any>();
+            const groupTotalSpends = new Map<number, number>();
+            const groupDirectSpends = new Map<number, number>();
+            const groupIndirectSpends = new Map<number, number>();
+            
+            // Transform duplicate groups from backend format
+            results.duplicate_groups.forEach((group: any) => {
+                const representativeIndex = group.representative_index;
+                const memberIndices = group.member_indices;
+                
+                // Add to duplicateGroups Map
+                duplicateGroups.set(representativeIndex, memberIndices);
+                
+                // Add all members to duplicateIndices Set
+                memberIndices.forEach((idx: number) => {
+                    duplicateIndices.add(idx);
+                });
+                
+                // Calculate spend aggregations for this group
+                let totalSpend = 0;
+                let directSpend = 0;
+                let indirectSpend = 0;
+                
+                memberIndices.forEach((idx: number) => {
+                    const row = combinedPool[idx];
+                    if (row) {
+                        const direct = parseFloat(String(row[mapping['directSpend'] || ''] || 0));
+                        const indirect = parseFloat(String(row[mapping['indirectSpend'] || ''] || 0));
+                        
+                        if (!isNaN(direct)) {
+                            directSpend += direct;
+                            totalSpend += direct;
+                        }
+                        if (!isNaN(indirect)) {
+                            indirectSpend += indirect;
+                            totalSpend += indirect;
+                        }
+                    }
+                });
+                
+                groupTotalSpends.set(representativeIndex, totalSpend);
+                groupDirectSpends.set(representativeIndex, directSpend);
+                groupIndirectSpends.set(representativeIndex, indirectSpend);
+            });
+            
+            // Transform similarity scores to match frontend format
+            Object.entries(results.similarity_scores).forEach(([key, value]: [string, any]) => {
+                // Backend returns: { name, address, tax_id, total }
+                // Frontend expects: { total, breakdown: { name, address, tax_id, ... } }
+                const transformedScore = {
+                    total: value.total,
+                    breakdown: {
+                        name: value.name || 0,
+                        address: value.address || 0,
+                        tax_id: value.tax_id || 0,
+                        bank_account: value.bank_account || 0,
+                        vendor_id: value.vendor_id || 0,
+                        email: value.email || 0,
+                        phone: value.phone || 0,
+                        website: value.website || 0
+                    }
+                };
+                similarityScores.set(key, transformedScore);
+            });
+            
+            // Calculate total opportunities
+            let totalOpportunity = 0;
+            let totalDirectOpportunity = 0;
+            let totalIndirectOpportunity = 0;
+            
+            groupTotalSpends.forEach((spend) => {
+                totalOpportunity += spend;
+            });
+            groupDirectSpends.forEach((spend) => {
+                totalDirectOpportunity += spend;
+            });
+            groupIndirectSpends.forEach((spend) => {
+                totalIndirectOpportunity += spend;
+            });
+            
+            setDuplicatePredictionResult({ 
+                duplicateIndices,
+                duplicateGroups,
+                similarityScores,
+                groupTotalSpends,
+                groupDirectSpends,
+                groupIndirectSpends,
+                totalOpportunity,
+                totalDirectOpportunity,
+                totalIndirectOpportunity,
+                combinedData: combinedPool 
+            });
+            setViewMode('duplicates');
+        } catch (error) {
+            console.error('Duplicate analysis error:', error);
+            alert('Failed to analyze duplicates. Please try again.');
+        }
     };
 
     const setTransformations = (updater: (current: Transformation[]) => Transformation[]) => {
@@ -550,8 +646,8 @@ const App: React.FC = () => {
         setIsJoinModalOpen(false);
         setTimeout(() => {
             try {
-                const leftTrans = applyTransformations(left.originalData, left.history.present);
-                const rightTrans = applyTransformations(right.originalData, right.history.present);
+                const leftTrans = left.originalData;
+                const rightTrans = right.originalData;
                 const result = performJoin(leftTrans, rightTrans, leftKey, rightKey, joinType);
                 handleDataLoaded(result, result.length > 0 ? Object.keys(result[0]) : [], `Join Result: ${left.name} + ${right.name}`);
             } catch (error) {
@@ -563,22 +659,17 @@ const App: React.FC = () => {
         }, 50);
     };
 
-    const handleCloseDataSet = (id: string) => {
-        setDataSets(prev => {
-            const next = { ...prev };
-            delete next[id];
-            return next;
-        });
-        if (activeDataSetId === id) {
-            const remaining = Object.keys(dataSets).filter(k => k !== id);
-            setActiveDataSetId(remaining.length > 0 ? remaining[remaining.length - 1] : null);
-        }
+    const handleCloseDataSet = (
+        id: string
+    ) => {
+
+        removeDataset(id);
     };
 
-    const handleClearWorkspace = () => {
-        setDataSets({});
-        setActiveDataSetId(null);
-        resetViewState();
+    const handleClearWorkspace =
+        () => {
+
+        clearWorkspace();
     };
 
     const handleDownload = async () => {
@@ -607,7 +698,7 @@ const App: React.FC = () => {
                     const worksheet = workbook.getWorksheet(sheetName);
                     if (!worksheet) return;
                     
-                    const dsTransformedData = applyTransformations(ds.originalData, ds.history.present);
+                    const dsTransformedData = ds.originalData;
                     const exportData = dsTransformedData.map(row => {
                         const newRow = { ...row };
                         Object.keys(newRow).forEach(key => {
@@ -663,7 +754,7 @@ const App: React.FC = () => {
 
             if (selectedSolution === 'migration' && activeDataSet.sapMetadata) {
                 // Fallback for single sheet SAP template
-                const { preHeaders, postHeaders, sheetName } = activeDataSet.sapMetadata;
+                const { preHeaders = [], postHeaders = [], sheetName } = activeDataSet.sapMetadata;
                 const headers = currentHeaders.filter(h => !h.startsWith('_'));
                 
                 const dataRows = exportData.map(row => headers.map(h => row[h]));
@@ -852,7 +943,11 @@ const App: React.FC = () => {
                                         setIsRateLimited(false);
                                         try {
                                             const sample = transformedData.slice(0, 10);
-                                            const actions = await getTransformationsFromNL(cmd, currentHeaders, sample);
+                                            const actions = await getNLTransformationsApi({
+                                                command: cmd,
+                                                headers: currentHeaders,
+                                                sampleData: sample
+                                            });
                                             
                                             // Check if the AI wants to predict duplicates
                                             const predictAction = actions.find(a => a.action.type === 'PREDICT_DUPLICATES');
@@ -977,7 +1072,7 @@ const App: React.FC = () => {
                                         return (
                                             <div 
                                                 key={ds.id} 
-                                                onClick={() => switchDataSet(ds.id)}
+                                                onClick={() => switchDataset(ds.id)}
                                                 className={`flex items-center justify-between p-3 rounded-xl cursor-pointer border transition-all ${activeDataSetId === ds.id ? 'bg-white dark:bg-slate-800 border-steel-400 dark:border-steel-600 shadow-lg scale-[1.02]' : 'bg-transparent border-transparent hover:bg-white/50 dark:hover:bg-slate-800/50 hover:border-slate-200 dark:hover:border-slate-700'}`}
                                             >
                                                 <div className="flex items-center gap-3 overflow-hidden">
@@ -1029,7 +1124,7 @@ const App: React.FC = () => {
                     </>
                 )}
             </main>
-            {isJoinModalOpen && <JoinModal isOpen={isJoinModalOpen} onClose={() => setIsJoinModalOpen(false)} dataSets={Object.values(dataSets).map((ds: DataSet) => ({ id: ds.id, name: ds.name, headers: Object.keys(applyTransformations(ds.originalData, ds.history.present)[0] || {}) }))} onJoin={handleJoin} />}
+            {isJoinModalOpen && <JoinModal isOpen={isJoinModalOpen} onClose={() => setIsJoinModalOpen(false)} dataSets={Object.values(dataSets).map((ds: DataSet) => ({ id: ds.id, name: ds.name, headers: ds.headers }))} onJoin={handleJoin} />}
             {isPivotModalOpen && activeDataSet && <PivotModal isOpen={isPivotModalOpen} onClose={() => setIsPivotModalOpen(false)} headers={currentHeaders} onPivot={(rows, cols, vals) => addTransformation({ type: 'PIVOT', payload: { rows, columns: cols, values: vals } }, `Pivot Table`)} data={transformedData} />}
             {isValidationModalOpen && <ValidationModal 
                 isOpen={isValidationModalOpen} 

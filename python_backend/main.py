@@ -1,3 +1,6 @@
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -13,6 +16,17 @@ from routes.validation import router as validation_router
 from routes.column_analysis import router as column_analysis_router
 from routes.pivot import router as pivot_router
 from routes.ingestion import router as ingestion_router
+from routes.transformation_routes import router as transformation_router
+from routes.duplicate_routes import router as duplicate_router
+from routes.join_routes import router as join_router
+from routes.export_routes import router as export_router
+from routes.autoclean_routes import router as autoclean_router
+from routes.ai_routes import router as ai_router
+from routes.login import router as login_router
+from dotenv import load_dotenv
+
+
+load_dotenv()
 
 app = FastAPI(title="DataPrep AI Backend")
 app.include_router(analytics_router)
@@ -105,4 +119,46 @@ app.include_router(
     ingestion_router,
     prefix="/ingestion",
     tags=["Ingestion"]
+)
+
+app.include_router(
+    transformation_router,
+    prefix="/api/transformations",
+    tags=["Transformations"]
+)
+
+
+app.include_router(
+    duplicate_router,
+    prefix="/api/duplicates",
+    tags=["Duplicates"]
+)
+
+app.include_router(
+    join_router,
+    prefix="/joins",
+    tags=["Joins"]
+)
+
+app.include_router(
+    export_router,
+    prefix="/exports",
+    tags=["Exports"]
+)
+
+app.include_router(
+    autoclean_router,
+    prefix="/api/autoclean",
+    tags=["Auto Clean"]
+)
+
+app.include_router(
+    ai_router,
+    prefix="/api/ai",
+    tags=["AI Services"]
+)
+
+app.include_router(
+    login_router,
+    tags=["Authentication"]
 )
